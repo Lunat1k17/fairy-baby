@@ -20,6 +20,8 @@ console.log("Продаж найдено: " + sales.length);
 if (sales.length !== 2) { console.log("Ожидал 2. Ничего не меняю."); process.exit(1); }
 const last = Math.max(...sales.map(o => o.createdAt || 0)), batch = sales[0].batch;
 const pays = ops.filter(o => o.type === "pay_in" && !o.partyId && o.date === "2026-11-28" && ((batch && o.batch === batch) || (o.createdAt > last && o.createdAt - last < 50)));
+console.log("Все оплаты без магазина за 28.11: " + JSON.stringify(ops.filter(o => o.type === "pay_in" && !o.partyId && o.date === "2026-11-28").map(o => [o.amount, o.note || "", (o.createdAt || 0) - last])));
+console.log("Нет срока у продаж: " + sales.map(o => o.dueDate || "-").join(","));
 console.log("Оплат при получении найдено: " + pays.length + (pays[0] ? ", сумма " + pays[0].amount : ""));
 for (const o of [...sales, ...pays]) {
   if (DRY) continue;
