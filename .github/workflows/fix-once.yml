@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       dry:
-        description: "Только проверить (true/false)"
+        description: "Только проверить (true) или выполнить (false)"
         default: "true"
 permissions:
   contents: read
