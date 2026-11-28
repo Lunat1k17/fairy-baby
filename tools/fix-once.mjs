@@ -18,3 +18,13 @@ if (MODE === "show") {
   for (const s of shops) for (const o of ops.filter(o => o.partyId === s.id)) console.log("OP " + JSON.stringify([o.id, o.type, pn(o.productId), o.qty, o.price, o.amount, o.method, o.date, o.dueDate, o.batch, o.createdAt, o.note]));
   console.log("TODAY " + JSON.stringify(ops.filter(o => o.date === "2026-11-28").map(o => [o.type, pn(o.productId), o.qty, o.partyId])));
 }
+if (MODE === "apply") {
+  const o = ops.find(x => x.id === "srRCCd45SNHlzj5m0BXM");
+  if (!o || o.qty !== 9 || o.partyId !== "T4tqBsfOsIhEzo9pIul5") { console.log("Запись не та, ничего не меняю."); process.exit(1); }
+  const bid = "fix-dostavka-" + Date.now();
+  const b = await (await fetch(FS + "backups?documentId=" + bid, { method: "POST", headers: H, body: JSON.stringify({ fields: { createdAt: { integerValue: String(Date.now()) }, note: { stringValue: "Доставка: Трусики 7 было 9 пач. до исправления" }, json: { stringValue: JSON.stringify(o._raw) } } }) })).json();
+  if (b.error) throw new Error("backup failed");
+  const r = await (await fetch(FS + "ops/" + o.id + "?updateMask.fieldPaths=qty", { method: "PATCH", headers: H, body: JSON.stringify({ fields: { qty: { integerValue: "10" } } }) })).json();
+  if (r.error) throw new Error(r.error.message);
+  console.log("OK");
+}
