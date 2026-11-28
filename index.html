@@ -315,11 +315,11 @@ function opRow(o,withDelete){
   const t=OPS[o.type]||{name:o.type,ico:"ops",cls:"acc"};let title=t.name,det=[];
   if(o.type==="sale"||o.type==="purchase"){title=prodName(o.productId);det.push(t.name.toLowerCase()+", "+num(o.qty)+" пач. × "+fmt(o.price));}
   if(o.adj)title="Уточнение долга поставщику";
-  const pn=partyName(o.partyId);if(pn)det.push(pn);if(o.method)det.push(payDesc(o));if(o.dueDate)det.push("срок до "+fmtDate(o.dueDate));if(o.note)det.push(o.note);
+  const pn=partyName(o.partyId);if(pn)det.push(pn);else if(o.type==="sale")det.push("без магазина");if(o.method)det.push(payDesc(o));if(o.dueDate)det.push("срок до "+fmtDate(o.dueDate));if(o.note)det.push(o.note);
   const sign=(o.type==="sale"||o.type==="pay_in")?"+":(o.type==="purchase"||o.type==="pay_out"||o.type==="expense")?"−":"";
   const cls=sign==="+"?"good":sign==="−"?"bad":"warn";const amt=o.adj?(o.amount>=0?"+":"−")+fmt(Math.abs(o.amount)):sign+fmt(opAmount(o));
   return '<div class="item"><div class="lead"><span class="ico '+t.cls+'">'+svg(t.ico)+'</span><div style="min-width:0"><div class="t">'+esc(title)+'</div><div class="d">'+fmtDate(o.date)+(det.length?' · '+esc(det.join(" · ")):"")+'</div></div></div>'+
-   '<div class="r"><div class="'+cls+'">'+amt+'</div>'+(withDelete?'<button class="sm link" data-del="'+o.id+'">Удалить</button>':"")+'</div></div>';
+   '<div class="r"><div class="'+cls+'">'+amt+'</div>'+(withDelete&&o.type==="sale"&&!pn?'<button class="sm link" style="display:block;margin-left:auto" data-fix="'+o.id+'">Указать магазин</button>':"")+(withDelete?'<button class="sm link" data-del="'+o.id+'">Удалить</button>':"")+'</div></div>';
 }
 function homeDebts(){const ms=mainSupplier();const sup=S.parties.filter(p=>p.kind==="supplier");const myDebt=sup.reduce((a,p)=>a+Math.max(0,partyStats(p.id).debt),0);
   const shops=S.parties.filter(p=>p.kind!=="supplier").map(p=>({p,d:partyStats(p.id).debt})).filter(r=>r.d>0.5).sort((a,b)=>b.d-a.d);const owed=shops.reduce((a,r)=>a+r.d,0);
@@ -495,7 +495,7 @@ function sheetBulkSale(preParty){
   const group=(title,list)=>list.length?'<div class="card" style="padding:12px 14px;gap:4px"><h2 style="font-size:14px">'+title+'</h2><div class="bulk"><div class="brow hd"><span>Размер</span><span style="text-align:right">Пачек</span><span style="text-align:right">Цена пачки</span></div>'+
     list.map(p=>{const q=stockOf(p.id);return '<div class="brow" data-row="'+p.id+'"><div class="nm">'+esc(p.name)+'<small id="rs_'+p.id+'" data-left="'+q+'">на складе '+num(q)+'</small></div><input name="q_'+p.id+'" inputmode="numeric" placeholder="0" aria-label="Пачек: '+esc(p.name)+'"><input name="p_'+p.id+'" inputmode="numeric" value="'+(p.sellPrice||"")+'" placeholder="цена" aria-label="Цена: '+esc(p.name)+'"></div>';}).join("")+'</div></div>':"";
   openSheet(sheetHead("Отдать магазину")+'<form id="f">'+
-   '<label>Магазин<select name="party">'+partyOptions("client",preParty||"","Без магазина (розница)")+'</select></label><label data-newparty hidden>Название нового магазина<input name="newname"></label>'+
+   '<label>Магазин<select name="party">'+partyOptions("client",preParty||"","— Без магазина (розница) —")+'</select></label><label data-newparty hidden>Название нового магазина<input name="newname"></label>'+
    '<span class="hint">Впишите, сколько пачек отдаёте по каждому размеру. Пустые строки не сохранятся.</span>'+
    group("Подгузники",prods.filter(p=>!isPants(p)))+group("Трусики",prods.filter(isPants))+
    '<div class="total" id="sum">Итого: 0 пач. · 0 сум</div>'+
@@ -532,7 +532,7 @@ function sheetBulkSale(preParty){
       if(!partyId&&pv.amount+0.5<total)throw new Error("Чтобы отдать в долг, выберите магазин.");
       const overN=list.filter(r=>r.q>stockOf(r.p.id)).length;const date=f.date.value||today(),note=f.note.value.trim(),batch="s"+Date.now(),due=pv.amount+0.5<total&&f.due.value?f.due.value:"";let t=Date.now();
       for(const r of list){const op={type:"sale",productId:r.p.id,qty:r.q,price:r.pr,cost:avgCost(r.p.id),partyId,date,note,batch,createdAt:t++};if(due)op.dueDate=due;await S.db.collection("ops").add(op);}
-      if(pv.amount>0)await S.db.collection("ops").add({type:"pay_in",partyId,amount:pv.amount,cash:pv.cash,card:pv.card,method:pv.method,date,note:"при получении товара",createdAt:t++});
+      if(pv.amount>0)await S.db.collection("ops").add({type:"pay_in",partyId,amount:pv.amount,cash:pv.cash,card:pv.card,method:pv.method,date,note:"при получении товара",batch,createdAt:t++});
       if(f.savePrice.checked){if(partyId){const sh=S.parties.find(x=>x.id===partyId);const prices={...((sh&&sh.prices)||{})};let ch=false;for(const r of rows())if(r.pr>0&&prices[r.p.id]!==r.pr){prices[r.p.id]=r.pr;ch=true;}if(ch)await S.db.doc("parties/"+partyId).update({prices});}
         for(const r of list)if(!r.p.sellPrice)await S.db.doc("products/"+r.p.id).update({sellPrice:r.pr});}
       if(overN)setTimeout(()=>toast("Внимание: по "+overN+" размерам на складе меньше, чем отдали"),2700);
@@ -604,6 +604,21 @@ function sheetSupDebt(pid){const ms=S.parties.find(p=>p.id===pid)||mainSupplier(
     const upd=()=>{const d=parseNum(f.amount.value)-cur;$("#adjDiff").textContent=Math.abs(d)<0.5?"Долг не меняется.":(d>0?"Долг увеличится на ":"Долг уменьшится на ")+money(Math.abs(d));};f.amount.addEventListener("input",upd);upd();
     f.addEventListener("submit",e=>{e.preventDefault();save(async()=>{const v=f.amount.value.trim();if(v==="")throw new Error("Впишите сумму.");const d=parseNum(v)-cur;if(Math.abs(d)<0.5)return;
       await S.db.collection("ops").add({type:"debt_me",adj:true,partyId:ms.id,amount:d,date:f.date.value||today(),note:f.note.value.trim()||"уточнение долга",createdAt:Date.now()});},"Долг обновлён");});});}
+function sheetFixShop(opId){const o=S.ops.find(x=>x.id===opId);if(!o)return;
+  // Вся продажа одним разом: та же партия, или (для старых записей) та же дата и соседнее время записи.
+  const group=S.ops.filter(x=>x.type==="sale"&&!x.partyId&&(o.batch?x.batch===o.batch:x.id===o.id));
+  const total=group.reduce((a,x)=>a+opAmount(x),0);const lastT=Math.max(...group.map(x=>x.createdAt||0));
+  const pay=S.ops.find(x=>x.type==="pay_in"&&!x.partyId&&(o.batch&&x.batch===o.batch||x.date===o.date&&x.createdAt>lastT&&x.createdAt-lastT<50&&x.note==="при получении товара"));
+  openSheet(sheetHead("Указать магазин")+'<form id="f"><div class="total">'+group.map(x=>esc(prodName(x.productId))+' × '+num(x.qty)).join(", ")+'<br>'+fmtDate(o.date)+' · '+money(total)+'</div>'+
+   '<label>Магазин<select name="party" required>'+partyOptions("client","","Выберите магазин…")+'</select></label><label data-newparty hidden>Название нового магазина<input name="newname"></label>'+
+   (pay?'<div class="seg" id="pd"><button type="button" data-pd="paid" class="on">Оплачено '+money(pay.amount)+'</button><button type="button" data-pd="debt">Не оплачено, в долг</button></div>':'<span class="hint">Оплаты при этой продаже не было, вся сумма пойдёт в долг магазина.</span>')+
+   '<label id="dueBox"'+(pay?' hidden':'')+'>Срок оплаты<input type="date" name="due" value="'+addDays(o.date||today(),30)+'"></label>'+
+   '<button class="pri" type="submit">Сохранить</button></form>',root=>{wireNewParty(root);const f=$("#f");let pd=pay?"paid":"debt";
+    const seg=$("#pd");if(seg)seg.addEventListener("click",e=>{const x=e.target.closest("[data-pd]");if(!x)return;pd=x.dataset.pd;$("#dueBox").hidden=pd==="paid";seg.querySelectorAll("button").forEach(y=>y.classList.toggle("on",y===x));});
+    f.addEventListener("submit",e=>{e.preventDefault();save(async()=>{if(!f.party.value)throw new Error("Выберите магазин.");const partyId=await ensureParty(f.party.value,f.newname.value,"client");
+      const debt=pd==="debt"||!pay?total:Math.max(0,total-pay.amount);const upd={partyId};if(debt>0.5&&f.due.value)upd.dueDate=f.due.value;
+      for(const x of group)await S.db.doc("ops/"+x.id).update(upd);
+      if(pay){if(pd==="paid")await S.db.doc("ops/"+pay.id).update({partyId});else await S.db.doc("ops/"+pay.id).delete();}},"Магазин указан");});});}
 function sheetOldDebt(){
   openSheet(sheetHead("Старый долг")+'<form id="f"><span class="hint">Для долгов, которые были до начала учёта.</span><div class="seg" id="dir"><button type="button" data-dir="they" class="on">Магазин должен мне</button><button type="button" data-dir="me">Я должен поставщику</button></div>'+
    '<label>Кто<select name="party">'+partyOptions("","","Выберите…")+'</select></label><label data-newparty hidden>Имя<input name="newname"></label>'+
@@ -681,7 +696,8 @@ async function seedProducts(){await save(async()=>{let i=0;for(const [name,pcs,w
 
 // ---------- events ----------
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del],[data-fix]");if(!t)return;
+  if(t.dataset.fix){sheetFixShop(t.dataset.fix);return;}
   if(t.dataset.tab){if(S.tab!==t.dataset.tab)S.q="";S.tab=t.dataset.tab;closeSheetSilently();render();window.scrollTo(0,0);return;}
   if(t.dataset.period){S.period=t.dataset.period;render();return;}
   if(t.dataset.filter){S.opsFilter=t.dataset.filter;render();return;}
