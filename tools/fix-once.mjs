@@ -19,14 +19,9 @@ if (MODE === "show") {
   console.log("TODAY " + JSON.stringify(ops.filter(o => o.date === "2026-11-28").map(o => [o.type, pn(o.productId), o.qty, o.partyId])));
 }
 if (MODE === "apply") {
-  const o = ops.find(x => x.id === "L1GxqL65LjXLjcgKoGq7"), NEW = "QACORo7cLQsoR9D7K5Gx";
-  if (!o || o.productId !== "JPwBPHTfhcPZI1U9gMXC" || o.qty !== 10 || o.partyId !== "T4tqBsfOsIhEzo9pIul5") { console.log("Запись не та, ничего не меняю."); process.exit(1); }
-  let q = 0, c = 0; for (const x of ops) if (x.type === "purchase" && x.productId === NEW) { q += x.qty || 0; c += (x.qty || 0) * (x.price || 0); }
-  const prod = products.find(p => p.id === NEW); const cost = q > 0 ? c / q : (prod.buyPrice || 0);
-  const bid = "fix-dostavka-p5-" + Date.now();
-  const b = await (await fetch(FS + "backups?documentId=" + bid, { method: "POST", headers: H, body: JSON.stringify({ fields: { createdAt: { integerValue: String(Date.now()) }, note: { stringValue: "Доставка: было Fairy Baby Premium 5 × 10 до замены на Подгузники 5" }, json: { stringValue: JSON.stringify(o._raw) } } }) })).json();
-  if (b.error) throw new Error("backup failed");
-  const r = await (await fetch(FS + "ops/" + o.id + "?updateMask.fieldPaths=productId&updateMask.fieldPaths=price&updateMask.fieldPaths=cost", { method: "PATCH", headers: H, body: JSON.stringify({ fields: { productId: { stringValue: NEW }, price: { integerValue: "80000" }, cost: { doubleValue: cost } } }) })).json();
+  const o = ops.find(x => x.id === "srRCCd45SNHlzj5m0BXM");
+  if (!o || o.qty !== 10 || o.partyId !== "T4tqBsfOsIhEzo9pIul5") { console.log("Запись не та, ничего не меняю."); process.exit(1); }
+  const r = await (await fetch(FS + "ops/" + o.id + "?updateMask.fieldPaths=qty", { method: "PATCH", headers: H, body: JSON.stringify({ fields: { qty: { integerValue: "9" } } }) })).json();
   if (r.error) throw new Error(r.error.message);
   console.log("OK");
 }
