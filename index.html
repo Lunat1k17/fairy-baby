@@ -641,15 +641,28 @@ function invoiceHTML(d){const total=d.sales.reduce((a,x)=>a+opAmount(x),0),paid=
    (d.o.note?'<div style="margin-top:12px"><span style="color:#555">Комментарий:</span> '+esc(d.o.note)+'</div>':'')+
    '<div style="display:flex;justify-content:space-between;margin-top:48px"><div>Отпустил: ____________________</div><div>Получил: ____________________</div></div></div>';}
 let pdfLib=null;
-function loadPdfLib(){return pdfLib=pdfLib||new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";sc.onload=()=>ok(window.html2pdf);sc.onerror=()=>{pdfLib=null;no(new Error("pdf"));};document.head.appendChild(sc);});}
+const loadScript=src=>new Promise((ok,no)=>{const sc=document.createElement("script");sc.src=src;sc.onload=ok;sc.onerror=()=>no(new Error("load"));document.head.appendChild(sc);});
+function loadPdfLib(){return pdfLib=pdfLib||(async()=>{const base="https://cdn.jsdelivr.net/npm/pdfmake@0.2.10/build/";await loadScript(base+"pdfmake.min.js");await loadScript(base+"vfs_fonts.js");return window.pdfMake;})().catch(e=>{pdfLib=null;throw e;});}
+function invoiceDoc(d){const total=d.sales.reduce((a,x)=>a+opAmount(x),0),paid=d.pays.reduce((a,x)=>a+(x.amount||0),0),packs=d.sales.reduce((a,x)=>a+(x.qty||0),0);
+  const no=(d.o.batch||d.o.id).replace(/\D/g,"").slice(-6)||d.o.id.slice(0,6);const R={alignment:"right"};
+  const body=[[{text:"№",bold:true},{text:"Товар",bold:true},{text:"Кол-во, пач.",bold:true,...R},{text:"Цена, сум",bold:true,...R},{text:"Сумма, сум",bold:true,...R}]]
+    .concat(d.sales.map((x,i)=>[String(i+1),prodName(x.productId),{text:num(x.qty),...R},{text:fmt(x.price),...R},{text:fmt(opAmount(x)),...R}]))
+    .concat([[{text:"Итого",bold:true,colSpan:2},"",{text:num(packs),bold:true,...R},"",{text:fmt(total),bold:true,...R}]]);
+  const sum=[["Оплачено при получении:",{text:money(paid)+(d.pays.length?" ("+d.pays.map(payDesc).filter(Boolean).join(", ")+")":""),bold:true,...R}],["Осталось оплатить:",{text:money(Math.max(0,total-paid)),bold:true,...R}]];
+  if(total-paid>0.5&&d.o.dueDate)sum.push(["Срок оплаты:",{text:"до "+fmtDate(d.o.dueDate),bold:true,...R}]);
+  return{pageSize:"A4",pageMargins:[40,40,40,40],defaultStyle:{fontSize:10},content:[
+    {columns:[{stack:[{text:"НАКЛАДНАЯ № "+no,fontSize:18,bold:true},{text:"от "+fmtDate(d.o.date)}]},{stack:[{text:"Fairy Baby",fontSize:13,bold:true},{text:"подгузники «Счастливый ребёнок»",fontSize:9}],...R}]},
+    {margin:[0,16,0,12],table:{widths:[80,"*"],body:[[{text:"Поставщик:",color:"#555"},{text:"Fairy Baby",bold:true}],[{text:"Получатель:",color:"#555"},{text:[{text:d.party.name||"Розница",bold:true},(d.party.phone?", "+d.party.phone:"")+(d.party.addr?", "+d.party.addr:"")]}]]},layout:"noBorders"},
+    {table:{headerRows:1,widths:[22,"*",70,75,90],body},layout:{fillColor:(r)=>r===0?"#eeeeee":null}},
+    {margin:[0,12,0,0],columns:[{width:"*",text:""},{width:"auto",table:{body:sum},layout:"noBorders"}]},
+    d.o.note?{margin:[0,10,0,0],text:[{text:"Комментарий: ",color:"#555"},d.o.note]}:{text:""},
+    {margin:[0,48,0,0],columns:[{text:"Отпустил: ____________________"},{text:"Получил: ____________________",...R}]}]};}
 async function invoicePDF(opId){const d=invoiceData(opId);if(!d||!d.sales.length){toast("Поставка не найдена");return;}
-  const html=invoiceHTML(d);const tr=t=>t.toLowerCase().split("").map(ch=>({а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ё:"e",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sch",ы:"y",э:"e",ю:"yu",я:"ya",ў:"o",қ:"q",ғ:"g",ҳ:"h"})[ch]??ch).join("").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  const tr=t=>t.toLowerCase().split("").map(ch=>({а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ё:"e",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sch",ы:"y",э:"e",ю:"yu",я:"ya",ў:"o",қ:"q",ғ:"g",ҳ:"h"})[ch]??ch).join("").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
   const fname="nakladnaya-"+(tr(d.party.name||"roznitsa")||"magazin")+"-"+(d.o.date||"")+".pdf";
   toast("Готовлю накладную…");
-  try{const h2p=await loadPdfLib();const box=document.createElement("div");box.style.cssText="position:fixed;left:-10000px;top:0";box.innerHTML=html;document.body.appendChild(box);
-    try{await h2p().set({margin:8,filename:fname,image:{type:"jpeg",quality:0.95},html2canvas:{scale:2,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}}).from(box.firstChild).save();}finally{box.remove();}
-    toast("Накладная скачана");}
-  catch(e){const w=window.open("","_blank");if(!w){toast("Не удалось создать PDF");return;}w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(fname)+'</title><body style="margin:0;background:#fff">'+html+'<scr'+'ipt>setTimeout(()=>print(),300)</scr'+'ipt></body>');w.document.close();}}
+  try{const pm=await loadPdfLib();pm.createPdf(invoiceDoc(d)).download(fname);setTimeout(()=>toast("Накладная скачана"),800);}
+  catch(e){const html=invoiceHTML(d);const w=window.open("","_blank");if(!w){toast("Не удалось создать PDF");return;}w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(fname)+'</title><body style="margin:0;background:#fff">'+html+'<scr'+'ipt>setTimeout(()=>print(),300)</scr'+'ipt></body>');w.document.close();}}
 function sheetOldDebt(){
   openSheet(sheetHead("Старый долг")+'<form id="f"><span class="hint">Для долгов, которые были до начала учёта.</span><div class="seg" id="dir"><button type="button" data-dir="they" class="on">Магазин должен мне</button><button type="button" data-dir="me">Я должен поставщику</button></div>'+
    '<label>Кто<select name="party">'+partyOptions("","","Выберите…")+'</select></label><label data-newparty hidden>Имя<input name="newname"></label>'+
