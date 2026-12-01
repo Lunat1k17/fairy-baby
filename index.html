@@ -536,7 +536,8 @@ function sheetBulkSale(preParty){
       if(f.savePrice.checked){if(partyId){const sh=S.parties.find(x=>x.id===partyId);const prices={...((sh&&sh.prices)||{})};let ch=false;for(const r of rows())if(r.pr>0&&prices[r.p.id]!==r.pr){prices[r.p.id]=r.pr;ch=true;}if(ch)await S.db.doc("parties/"+partyId).update({prices});}
         for(const r of list)if(!r.p.sellPrice)await S.db.doc("products/"+r.p.id).update({sellPrice:r.pr});}
       if(overN)setTimeout(()=>toast("Внимание: по "+overN+" размерам на складе меньше, чем отдали"),2700);
-    },"Сохранено");});});
+      savedBatch=batch;
+    },"Сохранено").then(()=>{if(savedBatch){const b=savedBatch;savedBatch="";setTimeout(()=>offerInvoice(b),400);}});});});
 }
 function sheetBulkPurchase(preParty){
   if(needProducts())return;const ms=mainSupplier();const party=preParty||(ms?ms.id:"");const prods=sortedProducts();
@@ -619,6 +620,36 @@ function sheetFixShop(opId){const o=S.ops.find(x=>x.id===opId);if(!o)return;
       const debt=pd==="debt"||!pay?total:Math.max(0,total-pay.amount);const upd={partyId};if(debt>0.5&&f.due.value)upd.dueDate=f.due.value;
       for(const x of group)await S.db.doc("ops/"+x.id).update(upd);
       if(pay){if(pd==="paid")await S.db.doc("ops/"+pay.id).update({partyId});else await S.db.doc("ops/"+pay.id).delete();}},"Магазин указан");});});}
+let savedBatch="";
+function offerInvoice(batch,n=0){const o=S.ops.find(x=>x.type==="sale"&&x.batch===batch);if(!o){if(n<20)setTimeout(()=>offerInvoice(batch,n+1),500);return;}
+  openSheet(sheetHead("Товар отдан")+'<div class="col"><span class="hint">Можно скачать накладную для магазина «'+esc(partyName(o.partyId)||"розница")+'».</span><button class="pri" id="dlinv">📄 Скачать накладную (PDF)</button><span class="hint">Позже её можно скачать в карточке магазина, в разделе «Поставки».</span></div>',()=>{$("#dlinv").addEventListener("click",()=>invoicePDF(o.id));});}
+function invoiceData(opId){const o=S.ops.find(x=>x.id===opId);if(!o)return null;
+  const sales=S.ops.filter(x=>x.type==="sale"&&x.partyId===o.partyId&&(o.batch?x.batch===o.batch:(x.date===o.date&&(x.dueDate||"")===(o.dueDate||"")&&!x.batch))).sort((a,b)=>(a.createdAt||0)-(b.createdAt||0));
+  const last=Math.max(...sales.map(x=>x.createdAt||0));
+  const pays=S.ops.filter(x=>x.type==="pay_in"&&x.partyId===o.partyId&&(o.batch&&x.batch===o.batch||!x.batch&&x.date===o.date&&x.note==="при получении товара"&&x.createdAt>last&&x.createdAt-last<50));
+  return{o,sales,pays,party:S.parties.find(p=>p.id===o.partyId)||{}};}
+function invoiceHTML(d){const total=d.sales.reduce((a,x)=>a+opAmount(x),0),paid=d.pays.reduce((a,x)=>a+(x.amount||0),0),packs=d.sales.reduce((a,x)=>a+(x.qty||0),0);
+  const no=(d.o.batch||d.o.id).replace(/\D/g,"").slice(-6)||d.o.id.slice(0,6);const c="border:1px solid #333;padding:6px 8px";
+  return '<div style="font-family:Arial,Helvetica,sans-serif;color:#111;background:#fff;width:760px;padding:28px;box-sizing:border-box;font-size:13px;line-height:1.4">'+
+   '<div style="display:flex;justify-content:space-between;align-items:flex-start"><div><div style="font-size:22px;font-weight:700">НАКЛАДНАЯ № '+no+'</div><div>от '+fmtDate(d.o.date)+'</div></div><div style="text-align:right"><div style="font-weight:700;font-size:16px">Fairy Baby</div><div>подгузники «Счастливый ребёнок»</div></div></div>'+
+   '<table style="margin:18px 0 12px;border-collapse:collapse"><tr><td style="padding:2px 12px 2px 0;color:#555">Поставщик:</td><td><b>Fairy Baby</b></td></tr><tr><td style="padding:2px 12px 2px 0;color:#555">Получатель:</td><td><b>'+esc(d.party.name||"Розница")+'</b>'+(d.party.phone?', '+esc(d.party.phone):'')+(d.party.addr?', '+esc(d.party.addr):'')+'</td></tr></table>'+
+   '<table style="width:100%;border-collapse:collapse"><thead><tr style="background:#eee"><th style="'+c+';width:36px">№</th><th style="'+c+';text-align:left">Товар</th><th style="'+c+';width:90px">Кол-во, пач.</th><th style="'+c+';width:110px">Цена, сум</th><th style="'+c+';width:130px">Сумма, сум</th></tr></thead><tbody>'+
+   d.sales.map((x,i)=>'<tr><td style="'+c+';text-align:center">'+(i+1)+'</td><td style="'+c+'">'+esc(prodName(x.productId))+'</td><td style="'+c+';text-align:right">'+num(x.qty)+'</td><td style="'+c+';text-align:right">'+fmt(x.price)+'</td><td style="'+c+';text-align:right">'+fmt(opAmount(x))+'</td></tr>').join("")+
+   '<tr><td style="'+c+'" colspan="2"><b>Итого</b></td><td style="'+c+';text-align:right"><b>'+num(packs)+'</b></td><td style="'+c+'"></td><td style="'+c+';text-align:right"><b>'+fmt(total)+'</b></td></tr></tbody></table>'+
+   '<table style="margin-top:14px;border-collapse:collapse;margin-left:auto"><tr><td style="padding:3px 14px 3px 0">Оплачено при получении:</td><td style="text-align:right"><b>'+money(paid)+'</b>'+(d.pays.length?' <span style="color:#555">('+esc(d.pays.map(payDesc).filter(Boolean).join(", "))+')</span>':'')+'</td></tr>'+
+   '<tr><td style="padding:3px 14px 3px 0">Осталось оплатить:</td><td style="text-align:right"><b>'+money(Math.max(0,total-paid))+'</b></td></tr>'+(total-paid>0.5&&d.o.dueDate?'<tr><td style="padding:3px 14px 3px 0">Срок оплаты:</td><td style="text-align:right"><b>до '+fmtDate(d.o.dueDate)+'</b></td></tr>':'')+'</table>'+
+   (d.o.note?'<div style="margin-top:12px"><span style="color:#555">Комментарий:</span> '+esc(d.o.note)+'</div>':'')+
+   '<div style="display:flex;justify-content:space-between;margin-top:48px"><div>Отпустил: ____________________</div><div>Получил: ____________________</div></div></div>';}
+let pdfLib=null;
+function loadPdfLib(){return pdfLib=pdfLib||new Promise((ok,no)=>{const sc=document.createElement("script");sc.src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js";sc.onload=()=>ok(window.html2pdf);sc.onerror=()=>{pdfLib=null;no(new Error("pdf"));};document.head.appendChild(sc);});}
+async function invoicePDF(opId){const d=invoiceData(opId);if(!d||!d.sales.length){toast("Поставка не найдена");return;}
+  const html=invoiceHTML(d);const tr=t=>t.toLowerCase().split("").map(ch=>({а:"a",б:"b",в:"v",г:"g",д:"d",е:"e",ё:"e",ж:"zh",з:"z",и:"i",й:"y",к:"k",л:"l",м:"m",н:"n",о:"o",п:"p",р:"r",с:"s",т:"t",у:"u",ф:"f",х:"h",ц:"ts",ч:"ch",ш:"sh",щ:"sch",ы:"y",э:"e",ю:"yu",я:"ya",ў:"o",қ:"q",ғ:"g",ҳ:"h"})[ch]??ch).join("").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  const fname="nakladnaya-"+(tr(d.party.name||"roznitsa")||"magazin")+"-"+(d.o.date||"")+".pdf";
+  toast("Готовлю накладную…");
+  try{const h2p=await loadPdfLib();const box=document.createElement("div");box.style.cssText="position:fixed;left:-10000px;top:0";box.innerHTML=html;document.body.appendChild(box);
+    try{await h2p().set({margin:8,filename:fname,image:{type:"jpeg",quality:0.95},html2canvas:{scale:2,backgroundColor:"#ffffff"},jsPDF:{unit:"mm",format:"a4",orientation:"portrait"}}).from(box.firstChild).save();}finally{box.remove();}
+    toast("Накладная скачана");}
+  catch(e){const w=window.open("","_blank");if(!w){toast("Не удалось создать PDF");return;}w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(fname)+'</title><body style="margin:0;background:#fff">'+html+'<scr'+'ipt>setTimeout(()=>print(),300)</scr'+'ipt></body>');w.document.close();}}
 function sheetOldDebt(){
   openSheet(sheetHead("Старый долг")+'<form id="f"><span class="hint">Для долгов, которые были до начала учёта.</span><div class="seg" id="dir"><button type="button" data-dir="they" class="on">Магазин должен мне</button><button type="button" data-dir="me">Я должен поставщику</button></div>'+
    '<label>Кто<select name="party">'+partyOptions("","","Выберите…")+'</select></label><label data-newparty hidden>Имя<input name="newname"></label>'+
@@ -664,10 +695,10 @@ function sheetPartyCard(id){
    (remind?'<div class="card"><div class="row sb"><h2>Напоминание о долге</h2><button class="sm" id="cp">Скопировать</button></div><div class="copybox" id="rt">'+esc(remind)+'</div></div>':"")+
    (()=>{const gt=sup?"purchase":"sale";const g=ops.filter(o=>o.type===gt);if(!g.length)return"";const by={};for(const o of g){const k=o.productId;by[k]=by[k]||{q:0,s:0};by[k].q+=o.qty||0;by[k].s+=opAmount(o);}
      const rows=Object.entries(by).sort((a,b)=>b[1].q-a[1].q);const tq=rows.reduce((a,r)=>a+r[1].q,0);
-     const dl={};for(const o of g){const k=o.batch||(o.date+"|"+(o.dueDate||""));dl[k]=dl[k]||{date:o.date,due:o.dueDate,q:0,s:0,items:[],note:o.note||""};dl[k].q+=o.qty||0;dl[k].s+=opAmount(o);dl[k].items.push(prodName(o.productId).replace("Подгузники","П").replace("Трусики","Тр")+" × "+num(o.qty));}
+     const dl={};for(const o of g){const k=o.batch||(o.date+"|"+(o.dueDate||""));dl[k]=dl[k]||{id:o.id,date:o.date,due:o.dueDate,q:0,s:0,items:[],note:o.note||""};dl[k].q+=o.qty||0;dl[k].s+=opAmount(o);dl[k].items.push(prodName(o.productId).replace("Подгузники","П").replace("Трусики","Тр")+" × "+num(o.qty));}
      const dls=Object.values(dl).sort((a,b)=>(b.date||"").localeCompare(a.date||""));
      return '<div class="card"><div class="row sb"><h2>'+(sup?"Что привозил":"Что брал")+' по размерам</h2><span class="sub">всего '+num(tq)+' пач.</span></div><div class="list">'+rows.map(([pid,x])=>'<div class="item"><div style="min-width:0"><div class="t">'+esc(prodName(pid))+'</div><div class="d">'+num(x.q)+' пач.</div></div><span class="r">'+money(x.s)+'</span></div>').join("")+'</div></div>'+
-      '<div class="card"><div class="row sb"><h2>'+(sup?"Приходы":"Поставки")+'</h2><span class="sub">'+dls.length+'</span></div><div class="list">'+dls.map(d=>'<div class="item"><div style="min-width:0"><div class="t">'+fmtDate(d.date)+(d.due?' <span class="sub">· срок '+fmtDate(d.due)+'</span>':'')+'</div><div class="d">'+esc(d.items.join(", "))+'</div>'+(d.note?'<div class="d" style="color:var(--fg);font-weight:600">💬 '+esc(d.note)+'</div>':'')+'</div><span class="r">'+money(d.s)+'<div class="sub" style="text-align:right">'+num(d.q)+' пач.</div></span></div>').join("")+'</div></div>';})()+
+      '<div class="card"><div class="row sb"><h2>'+(sup?"Приходы":"Поставки")+'</h2><span class="sub">'+dls.length+'</span></div><div class="list">'+dls.map(d=>'<div class="item"><div style="min-width:0"><div class="t">'+fmtDate(d.date)+(d.due?' <span class="sub">· срок '+fmtDate(d.due)+'</span>':'')+'</div><div class="d">'+esc(d.items.join(", "))+'</div>'+(d.note?'<div class="d" style="color:var(--fg);font-weight:600">💬 '+esc(d.note)+'</div>':'')+'</div><span class="r">'+money(d.s)+'<div class="sub" style="text-align:right">'+num(d.q)+' пач.</div>'+(sup?'':'<button class="sm link" style="display:block;margin-left:auto" data-inv="'+d.id+'">📄 Накладная</button>')+'</span></div>').join("")+'</div></div>';})()+
    '<div class="card"><h2>Как закрывался долг</h2>'+(pays.length?'<div class="list">'+pays.map(o=>'<div class="item"><div><div class="t">'+fmtDate(o.date)+'</div><div class="d">'+esc(payDesc(o)||o.note||"оплата")+(o.method&&o.note?' · 💬 '+esc(o.note):'')+'</div></div><span class="r good">'+money(o.amount)+'</span></div>').join("")+'</div>':'<div class="hint">Оплат пока не было.</div>')+'</div>'+
    '<div class="card"><h2>Вся история</h2>'+(ops.length?'<div class="list">'+ops.map(o=>opRow(o,false)).join("")+'</div>':'<div class="hint">Записей нет.</div>')+'</div>',()=>{
     $("#pp").addEventListener("click",()=>sheetPayment(id,sup?"out":"in"));$("#ep").addEventListener("click",()=>sheetParty(id));
@@ -696,7 +727,8 @@ async function seedProducts(){await save(async()=>{let i=0;for(const [name,pcs,w
 
 // ---------- events ----------
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del],[data-fix]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del],[data-fix],[data-inv]");if(!t)return;
+  if(t.dataset.inv){invoicePDF(t.dataset.inv);return;}
   if(t.dataset.fix){sheetFixShop(t.dataset.fix);return;}
   if(t.dataset.tab){if(S.tab!==t.dataset.tab)S.q="";S.tab=t.dataset.tab;closeSheetSilently();render();window.scrollTo(0,0);return;}
   if(t.dataset.period){S.period=t.dataset.period;render();return;}
