@@ -319,7 +319,7 @@ function opRow(o,withDelete){
   const sign=(o.type==="sale"||o.type==="pay_in")?"+":(o.type==="purchase"||o.type==="pay_out"||o.type==="expense")?"−":"";
   const cls=sign==="+"?"good":sign==="−"?"bad":"warn";const amt=o.adj?(o.amount>=0?"+":"−")+fmt(Math.abs(o.amount)):sign+fmt(opAmount(o));
   return '<div class="item"><div class="lead"><span class="ico '+t.cls+'">'+svg(t.ico)+'</span><div style="min-width:0"><div class="t">'+esc(title)+'</div><div class="d">'+fmtDate(o.date)+(det.length?' · '+esc(det.join(" · ")):"")+'</div></div></div>'+
-   '<div class="r"><div class="'+cls+'">'+amt+'</div>'+(withDelete&&o.type==="sale"&&!pn?'<button class="sm link" style="display:block;margin-left:auto" data-fix="'+o.id+'">Указать магазин</button>':"")+(withDelete?'<button class="sm link" data-del="'+o.id+'">Удалить</button>':"")+'</div></div>';
+   '<div class="r"><div class="'+cls+'">'+amt+'</div>'+(withDelete&&o.type==="sale"&&!pn?'<button class="sm link" style="display:block;margin-left:auto" data-fix="'+o.id+'">Указать магазин</button>':"")+(withDelete&&(o.type==="sale"||o.type==="purchase")?'<button class="sm link" style="display:block;margin-left:auto" data-edit="'+o.id+'">Изменить</button>':"")+(withDelete?'<button class="sm link" data-del="'+o.id+'">Удалить</button>':"")+'</div></div>';
 }
 function homeDebts(){const ms=mainSupplier();const sup=S.parties.filter(p=>p.kind==="supplier");const myDebt=sup.reduce((a,p)=>a+Math.max(0,partyStats(p.id).debt),0);
   const shops=S.parties.filter(p=>p.kind!=="supplier").map(p=>({p,d:partyStats(p.id).debt})).filter(r=>r.d>0.5).sort((a,b)=>b.d-a.d);const owed=shops.reduce((a,r)=>a+r.d,0);
@@ -666,6 +666,15 @@ async function invoicePDF(opId){const d=invoiceData(opId);if(!d||!d.sales.length
   toast("Готовлю накладную…");
   try{const pm=await loadPdfLib();pm.createPdf(invoiceDoc(d)).download(fname);setTimeout(()=>toast("Накладная скачана"),800);}
   catch(e){const html=invoiceHTML(d);const w=window.open("","_blank");if(!w){toast("Не удалось создать PDF");return;}w.document.write('<!doctype html><meta charset="utf-8"><title>'+esc(fname)+'</title><body style="margin:0;background:#fff">'+html+'<scr'+'ipt>setTimeout(()=>print(),300)</scr'+'ipt></body>');w.document.close();}}
+function sheetEditOp(opId){const o=S.ops.find(x=>x.id===opId);if(!o)return;const sale=o.type==="sale";
+  openSheet(sheetHead(sale?"Изменить продажу":"Изменить приход")+'<form id="f"><div class="total">'+fmtDate(o.date)+(partyName(o.partyId)?' · '+esc(partyName(o.partyId)):'')+'</div>'+
+   '<label>Размер<select name="product">'+sortedProducts().map(p=>'<option value="'+p.id+'"'+(p.id===o.productId?' selected':'')+'>'+esc(p.name)+' (на складе '+num(stockOf(p.id))+')</option>').join("")+'</select></label>'+
+   '<div class="grid2"><label>Пачек<input name="qty" inputmode="numeric" value="'+(o.qty||"")+'"></label><label>Цена пачки<input name="price" inputmode="numeric" value="'+(o.price||"")+'"></label></div>'+
+   '<div class="hint" id="eh"></div><span class="hint">Склад'+(sale?' и долг магазина пересчитаются':' пересчитается')+' сами.</span>'+
+   '<button class="pri" type="submit">Сохранить</button></form>',()=>{const f=$("#f");
+    const upd=()=>{const q=parseNum(f.qty.value),pr=parseNum(f.price.value);$("#eh").textContent="Сумма: "+money(q*pr)+(Math.abs(q*pr-opAmount(o))>0.5?" (было "+money(opAmount(o))+")":"");};f.addEventListener("input",upd);upd();
+    f.addEventListener("submit",e=>{e.preventDefault();save(async()=>{const q=parseNum(f.qty.value),pr=parseNum(f.price.value),pid=f.product.value;if(q<=0)throw new Error("Впишите количество.");if(pr<=0)throw new Error("Впишите цену.");
+      const d={productId:pid,qty:q,price:pr};if(sale&&pid!==o.productId)d.cost=avgCost(pid);await S.db.doc("ops/"+o.id).update(d);},"Запись исправлена");});});}
 function sheetOldDebt(){
   openSheet(sheetHead("Старый долг")+'<form id="f"><span class="hint">Для долгов, которые были до начала учёта.</span><div class="seg" id="dir"><button type="button" data-dir="they" class="on">Магазин должен мне</button><button type="button" data-dir="me">Я должен поставщику</button></div>'+
    '<label>Кто<select name="party">'+partyOptions("","","Выберите…")+'</select></label><label data-newparty hidden>Имя<input name="newname"></label>'+
@@ -743,7 +752,8 @@ async function seedProducts(){await save(async()=>{let i=0;for(const [name,pcs,w
 
 // ---------- events ----------
 document.addEventListener("click",e=>{
-  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del],[data-fix],[data-inv],[data-dismiss]");if(!t)return;
+  const t=e.target.closest("[data-tab],[data-act],[data-prod],[data-party],[data-period],[data-filter],[data-del],[data-fix],[data-inv],[data-dismiss],[data-edit]");if(!t)return;
+  if(t.dataset.edit){sheetEditOp(t.dataset.edit);return;}
   if(t.dataset.dismiss){try{localStorage.setItem("fb_hide_"+t.dataset.dismiss,t.dataset.sig);}catch(e){}render();toast("Скрыто до завтра");return;}
   if(t.dataset.inv){invoicePDF(t.dataset.inv);return;}
   if(t.dataset.fix){sheetFixShop(t.dataset.fix);return;}
