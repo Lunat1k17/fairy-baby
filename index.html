@@ -270,6 +270,8 @@ function income(a,b){let inCash=0,inCard=0,revenue=0,cogs=0,expenses=0,cashIn=0,
     if(o.type==="pay_in"){cashIn+=o.amount||0;if(o.partyId)shopRow(o.partyId).paid+=o.amount||0;if(o.method){inCash+=o.cash||0;inCard+=o.card||0;}else inCash+=o.amount||0;}if(o.type==="pay_out"||o.type==="expense")cashOut+=o.amount||0;}
   return{inCash,inCard,a,b,revenue,cogs,gross:revenue-cogs,expenses,net:revenue-cogs-expenses,cashIn,cashOut,packs,byProd,byExp,byShop};}
 const sortedOps=()=>S.ops.slice().sort((a,b)=>(b.date||"").localeCompare(a.date||"")||(b.createdAt||0)-(a.createdAt||0));
+const isPremium=p=>/premium|премиум/i.test(p.name),isPants=p=>!isPremium(p)&&/трус/i.test(p.name);
+const productGroups=list=>[["Подгузники",list.filter(p=>!isPremium(p)&&!isPants(p))],["Трусики",list.filter(isPants)],["Fairy Baby Premium",list.filter(isPremium)]].filter(g=>g[1].length);
 const sortedProducts=()=>S.products.slice().sort((a,b)=>(a.order||0)-(b.order||0)||a.name.localeCompare(b.name));
 
 // ---------- charts ----------
@@ -381,10 +383,10 @@ function viewStock(){
   const max=Math.max(1,...S.products.map(p=>stockOf(p.id)));
   return '<div class="col"><div class="row sb">'+head("Склад", num(t.packs)+" пачек на сумму ≈ "+money(t.stockValue))+'<div class="row"><button data-act="minstock">Пороги</button><button data-act="product">+ Товар</button><button class="pri" data-act="purchase">+ Приход</button></div></div>'+
    (()=>{const low=S.products.filter(p=>(p.minStock||0)>0&&stockOf(p.id)<=p.minStock);return low.length?'<div class="total bad">Пора заказывать: '+low.map(p=>esc(p.name)).join(", ")+'</div>':"";})()+
-   '<div class="stockgrid">'+sortedProducts().map(p=>{const q=stockOf(p.id);const low=(p.minStock||0)>0&&q<=p.minStock;
+   productGroups(sortedProducts()).map(g=>'<h2 style="margin:6px 0 -4px">'+g[0]+'</h2><div class="stockgrid">'+g[1].map(p=>{const q=stockOf(p.id);const low=(p.minStock||0)>0&&q<=p.minStock;
      return '<button class="sku" data-prod="'+p.id+'"><div class="row sb" style="flex-wrap:nowrap;align-items:flex-start"><span class="n">'+esc(p.name)+'</span>'+(low?'<span class="pill bad">мало</span>':q<=0?'<span class="pill">нет</span>':"")+'</div>'+
      '<span class="q '+(q<0?"bad":"")+'">'+num(q)+'<small>пач.</small></span><div class="bar '+(low?"low":"")+'"><i style="width:'+Math.max(0,Math.min(100,q/max*100))+'%"></i></div>'+
-     (p.weight?'<span class="sub">'+esc(p.weight)+'</span>':'')+'<span class="sub">Закупка '+(avgCost(p.id)?fmt(avgCost(p.id)):'—')+' · Продажа '+(p.sellPrice?fmt(p.sellPrice):'—')+'</span></button>';}).join("")+'</div>'+
+     (p.weight?'<span class="sub">'+esc(p.weight)+'</span>':'')+'<span class="sub">Закупка '+(avgCost(p.id)?fmt(avgCost(p.id)):'—')+' · Продажа '+(p.sellPrice?fmt(p.sellPrice):'—')+'</span></button>';}).join("")+'</div>').join("")+
    '<span class="hint">Нажмите на товар, чтобы изменить цену, название или порог «мало».</span></div>';
 }
 function partyStats(pid){let goods=0,paid=0,old=0,adj=0,skip=0;const kind=(S.parties.find(p=>p.id===pid)||{}).kind;
@@ -494,13 +496,13 @@ function tradeSheet(kind,preParty){
     },isSale?"Сохранено":"Приход сохранён");});});
 }
 function sheetBulkSale(preParty){
-  if(needProducts())return;const prods=sortedProducts();const isPants=p=>/трус/i.test(p.name);
+  if(needProducts())return;const prods=sortedProducts();
   const group=(title,list)=>list.length?'<div class="card" style="padding:12px 14px;gap:4px"><h2 style="font-size:14px">'+title+'</h2><div class="bulk"><div class="brow hd"><span>Размер</span><span style="text-align:right">Пачек</span><span style="text-align:right">Цена пачки</span></div>'+
     list.map(p=>{const q=stockOf(p.id);return '<div class="brow" data-row="'+p.id+'"><div class="nm">'+esc(p.name)+'<small id="rs_'+p.id+'" data-left="'+q+'">на складе '+num(q)+'</small></div><input name="q_'+p.id+'" inputmode="numeric" placeholder="0" aria-label="Пачек: '+esc(p.name)+'"><input name="p_'+p.id+'" inputmode="numeric" value="'+(p.sellPrice||"")+'" placeholder="цена" aria-label="Цена: '+esc(p.name)+'"></div>';}).join("")+'</div></div>':"";
   openSheet(sheetHead("Отдать магазину")+'<form id="f">'+
    '<label>Магазин<select name="party">'+partyOptions("client",preParty||"","— Без магазина (розница) —")+'</select></label><label data-newparty hidden>Название нового магазина<input name="newname"></label>'+
    '<span class="hint">Впишите, сколько пачек отдаёте по каждому размеру. Пустые строки не сохранятся.</span>'+
-   group("Подгузники",prods.filter(p=>!isPants(p)))+group("Трусики",prods.filter(isPants))+
+   productGroups(prods).map(g=>group(g[0],g[1])).join("")+
    '<div class="total" id="sum">Итого: 0 пач. · 0 сум</div>'+
    payHTML("Магазин оплатил сейчас")+
    '<div id="dueBox" hidden class="card" style="box-shadow:none;padding:12px;gap:10px;border-color:var(--warn)"><span style="font-size:13px;font-weight:800;color:var(--warn)">Срок, когда магазин должен вернуть долг</span>'+
@@ -546,10 +548,9 @@ function sheetBulkPurchase(preParty){
   if(needProducts())return;const ms=mainSupplier();const party=preParty||(ms?ms.id:"");const prods=sortedProducts();
   const group=(title,list)=>list.length?'<div class="card" style="padding:12px 14px;gap:4px"><h2 style="font-size:14px">'+title+'</h2><div class="bulk"><div class="brow hd"><span>Размер</span><span style="text-align:right">Пачек</span><span style="text-align:right">Цена пачки</span></div>'+
     list.map(p=>'<div class="brow" data-row="'+p.id+'"><div class="nm">'+esc(p.name)+'<small id="rs_'+p.id+'"></small></div><input name="q_'+p.id+'" inputmode="numeric" placeholder="0" aria-label="Пачек: '+esc(p.name)+'"><input name="p_'+p.id+'" inputmode="numeric" value="'+(p.buyPrice||"")+'" placeholder="цена" aria-label="Цена: '+esc(p.name)+'"></div>').join("")+'</div></div>':"";
-  const isPants=p=>/трус/i.test(p.name);
   openSheet(sheetHead("Приход товара")+'<form id="f"><span class="hint">Впишите, сколько пачек привезли по каждому размеру. Пустые строки не сохранятся.</span>'+
    '<label>Поставщик<select name="party">'+partyOptions("supplier",party,"Без поставщика (начальный остаток)")+'</select></label><label data-newparty hidden>Название нового поставщика<input name="newname"></label>'+
-   group("Подгузники",prods.filter(p=>!isPants(p)))+group("Трусики",prods.filter(isPants))+
+   productGroups(prods).map(g=>group(g[0],g[1])).join("")+
    '<div class="total" id="sum">Итого: 0 пачек · 0 сум</div>'+
    payHTML("Я оплатил сейчас")+
    '<div class="grid2"><label>Дата<input type="date" name="date" value="'+today()+'"></label><label>Заметка<input name="note" placeholder="номер накладной…"></label></div>'+
